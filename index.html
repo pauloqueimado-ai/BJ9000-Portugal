@@ -1,0 +1,1133 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#0f1720">
+<title>BJ9000 Portugal — versão experimental</title>
+<style>
+  :root { --bg:#0f1720; --card:#17212c; --line:#26323f; --text:#e6edf3; --dim:#8b98a5; --acc:#3fa7ff; --ok:#3fbf7f; --warn:#e6a23c; --bad:#e5534b; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:16px/1.45 -apple-system, system-ui, "Segoe UI", Roboto, sans-serif; background:var(--bg); color:var(--text); }
+  header { padding:16px 16px 8px; }
+  h1 { font-size:20px; margin:0; }
+  .sub { color:var(--dim); font-size:13px; }
+  main { padding:8px 12px 40px; max-width:720px; margin:0 auto; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:14px; margin:10px 0; }
+  .card h2 { font-size:16px; margin:0 0 8px; display:flex; align-items:center; gap:8px; }
+  .num { display:inline-flex; width:24px; height:24px; border-radius:50%; background:var(--line); align-items:center; justify-content:center; font-size:13px; }
+  .done .num { background:var(--ok); color:#000; }
+  button { font:inherit; border:0; border-radius:10px; padding:12px 14px; background:var(--acc); color:#001426; font-weight:600; width:100%; margin-top:8px; }
+  button.secondary { background:var(--line); color:var(--text); }
+  button.danger { background:var(--bad); color:#fff; }
+  button:disabled { opacity:.4; }
+  .row { display:flex; gap:8px; } .row > * { flex:1; }
+  label { display:flex; align-items:center; gap:8px; margin:6px 0; font-size:14px; }
+  label[style*="block"] > select, label[style*="block"] > input { margin-top:4px; }
+  select, input[type=text], input[type=number] { font:inherit; background:var(--bg); color:var(--text); border:1px solid var(--line); border-radius:8px; padding:8px; width:100%; }
+  .status { font-size:14px; color:var(--dim); margin-top:6px; white-space:pre-wrap; }
+  .ok { color:var(--ok); } .warn { color:var(--warn); } .bad { color:var(--bad); }
+  progress { width:100%; height:10px; margin-top:8px; accent-color:var(--acc); }
+  table { width:100%; border-collapse:collapse; font-size:14px; }
+  td { padding:6px 4px; border-top:1px solid var(--line); }
+  td.n { text-align:right; color:var(--dim); width:48px; }
+  details summary { cursor:pointer; color:var(--dim); font-size:14px; margin-top:6px; }
+  pre { background:var(--bg); border:1px solid var(--line); border-radius:8px; padding:8px; font-size:12px; max-height:260px; overflow:auto; white-space:pre-wrap; margin:6px 0 0; }
+  .ch { font-family: ui-monospace, Menlo, Consolas, monospace; font-size:12px; color:var(--dim); }
+  .banner { border-left:4px solid var(--warn); padding:10px 12px; background:#2a2312; border-radius:8px; font-size:14px; }
+  dialog { background:var(--card); color:var(--text); border:1px solid var(--line); border-radius:14px; width:min(92vw, 460px); }
+  dialog::backdrop { background:rgba(0,0,0,.6); }
+</style>
+</head>
+<body>
+<header>
+  <h1><span id="radioTitle">BJ-9000</span> · Portugal</h1><p class="banner">Versão experimental. Bluetooth físico por validar. Utilize apenas frequências e equipamentos autorizados. <a style="color:inherit" href="upstream/LICENSE">Licença MIT</a> · <a style="color:inherit" href="upstream/THIRD_PARTY_LICENSE_rt950pro_driver.txt">Créditos</a>.</p>
+  <div class="sub">v<span id="ver"></span> · writes channels &amp; zone names only · settings, APRS, calibration untouched</div>
+</header>
+<main>
+  <div id="support" class="banner" hidden></div>
+
+  <section class="card" id="c0">
+    <label>Your radio
+      <select id="radioModel">
+        <option value="bj9000">Bajeton BJ-9000</option>
+        <option value="rt950pro">Radtel RT-950 Pro</option>
+      </select></label>
+    <div class="sub">Same hardware and programming protocol; this sets the names the app expects.</div>
+  </section>
+
+  <section class="card" id="c1">
+    <h2><span class="num">1</span>Connect</h2>
+    <div class="sub">Radio on, Bluetooth on (radio menu), <b>not</b> connected to the manufacturer phone app.</div>
+    <button id="btnConnect">Ligar ao rádio</button>
+    <label><input type="checkbox" id="showAll"> Show all Bluetooth devices (if the radio isn't listed)</label>
+    <div class="status" id="s1">Not connected.</div>
+  </section>
+
+  <section class="card" id="c2">
+    <h2><span class="num">2</span>Read radio &amp; save backup</h2>
+    <button id="btnRead" disabled>Ler rádio</button>
+    <progress id="p2" value="0" max="1" hidden></progress>
+    <div class="status" id="s2">Reads ~260 blocks (about 1–2 min). Nothing is written.</div>
+    <button class="secondary" id="btnAcceptModel" hidden></button>
+    <div class="row"><button class="secondary" id="btnSaveBk" disabled>Descarregar cópia de segurança</button><button class="secondary" id="btnCopyBk" disabled>Copy backup</button></div>
+  </section>
+
+  <section class="card" id="c3">
+    <h2><span class="num">3</span>Channels to write</h2>
+    <div class="sub">Pick a <b>.zip zone package</b> or your CHIRP-format zone files (multi-select), named <code>ZoneNN_NAME.csv</code>, e.g. <code>Zone03_LOCAL.csv</code> = zone 3 named "LOCAL". A zip is read directly on the phone, no unzipping needed; CSVs inside sub-folders are found too. A zone file replaces that whole zone; zones without a file are left alone.</div>
+    <button id="btnPickCsv">Importar pacote de zonas ZIP ou CSV…</button>
+    <input type="file" id="csvIn" accept=".zip,application/zip,application/x-zip-compressed,.csv,text/csv,text/comma-separated-values,text/plain" multiple hidden>
+    <div class="sub" id="zsrc">No channels loaded.</div>
+    <table id="ztab"></table>
+    <label><input type="checkbox" id="remember" checked> Remember these files on this phone only (never uploaded anywhere)</label>
+    <button class="secondary" id="btnClearZones">Clear loaded channels</button>
+    <details><summary>Add CB 40 channels (27 MHz)</summary>
+      <div class="sub">US CB channels 1–40, simplex, no tones. The radio transmits FM only on 27 MHz.
+        To use them, switch the radio to <b>Menu › Radio Set › Work Band › 18–64 MHz</b> (the radio restarts) and fit a 27 MHz antenna;
+        switch back to 64–999 MHz for VHF/UHF.</div>
+      <div class="row">
+        <label>Zone <select id="cbZone"></select></label>
+        <label>Mode <select id="cbMode"><option value="NFM">FM narrow</option><option value="FM">FM wide</option></select></label>
+      </div>
+      <label>Zone name (new zone only) <input type="text" id="cbName" value="CB 40" maxlength="12"></label>
+      <div class="row"><button class="secondary" id="btnCbAppend">Append to zone</button><button class="secondary" id="btnCbReplace">Replace zone</button></div>
+      <div class="status" id="sCb"></div>
+    </details>
+  </section>
+
+  <section class="card" id="c4">
+    <h2><span class="num">4</span>Escrever no rádio</h2>
+    <label>Firmware layout (Menu › About)
+      <select id="layout"><option value="990">0.24 or newer · 10 zones × 99</option><option value="960">older · 15 zones × 64</option></select></label>
+    <button id="btnPlan" disabled>Pré-visualizar alterações</button>
+    <div class="status" id="s4">Read the radio first.</div>
+    <button class="danger" id="btnWrite" disabled>Write to radio</button>
+    <progress id="p4" value="0" max="1" hidden></progress>
+  </section>
+
+  <section class="card" id="cA">
+    <h2><span class="num">A</span>APRS settings</h2>
+    <div class="sub">Edits only the radio's APRS settings block. APRS transmits on the frequency of the channel/VFO it is set to use — put your APRS frequency (144.390 MHz in the US) in a channel. Labels marked * have an unconfirmed value mapping: their current raw value is shown and left alone unless you change it.</div>
+    <button id="btnAprsRead" disabled>Read APRS settings</button>
+    <div class="status" id="sA">Connect first.</div>
+    <form id="aprsForm" hidden onsubmit="return false">
+      <div id="aprsBasic"></div>
+      <h3 class="sub" style="margin:12px 0 4px">Fixed position</h3>
+      <div class="row"><button type="button" class="secondary" id="btnGps">Use phone location</button></div>
+      <label>…or paste decimal "lat, lon" <input type="text" id="decPos" placeholder="39.7392, -104.9903" autocomplete="off"></label>
+      <div id="aprsPos"></div>
+      <details><summary>Beacon message</summary><div id="aprsMsg"></div></details>
+      <details><summary>User paths (PATH1 / PATH2)</summary><div id="aprsPaths"></div></details>
+      <details><summary>Advanced (raw values)</summary><div id="aprsAdv"></div></details>
+      <button type="button" id="btnAprsPreview">Preview APRS changes</button>
+      <div class="status" id="sA2"></div>
+      <button type="button" class="danger" id="btnAprsWrite" disabled>Write APRS settings</button>
+      <div class="row"><button type="button" class="secondary" id="btnAprsUndo" disabled>Undo APRS change</button>
+        <button type="button" class="secondary" id="btnAprsBk" disabled>Download APRS backup</button></div>
+    </form>
+  </section>
+
+  <section class="card" id="c5">
+    <h2><span class="num">↺</span>Restore from backup</h2>
+    <div class="sub">Puts channels and zone names back exactly as saved.</div>
+    <div class="row"><button class="secondary" id="btnLastBk" disabled>Undo last write</button>
+      <button class="secondary" id="btnPickBk">Choose file…</button></div>
+    <input type="file" id="bkIn" accept=".json,application/json" hidden>
+    <div class="status" id="s5"></div>
+  </section>
+
+  <section class="card">
+    <details><summary>Advanced</summary>
+      <label>Extra accepted model string (exact, as shown after Read)
+        <input type="text" id="extraModel" placeholder="e.g. BJ-9000" autocomplete="off"></label>
+      <label><input type="checkbox" id="allowHigh"> Allow writing channels 961–990 (990-channel firmware only)</label>
+      <button class="secondary" id="btnVerify" disabled>Verify last write again</button>
+      <button class="secondary" id="btnDisc">Disconnect</button>
+    </details>
+    <details open><summary>Log</summary><pre id="log"></pre>
+      <button class="secondary" id="btnCopyLog">Copy log</button></details>
+  </section>
+</main>
+
+<dialog id="dlg">
+  <h3 style="margin-top:0">Write to radio?</h3>
+  <div id="dlgBody" class="status"></div>
+  <label><input type="checkbox" id="dlgFw"> <span id="dlgFwT">My radio's firmware matches the layout I picked</span></label>
+  <label><input type="checkbox" id="dlgBk"> <span id="dlgBkT">I have the backup from step 2</span></label>
+  <div class="row"><button class="secondary" id="dlgNo">Cancel</button><button class="danger" id="dlgYes" disabled>Write</button></div>
+</dialog>
+
+<script>
+/* BJ-9000 / RT-950 Pro BLE programmer core  v1.0.0
+ * Protocol + memory layout per the MIT-licensed RT-950 Pro drivers by
+ * Nathan G. Barguss (2E0NBS), PE1HVH and the RT-950 Pro BLE bridge
+ * (nivingoonesekera). Independent implementation.
+ */
+(function (root) {
+  "use strict";
+  const VERSION = "1.2.0";
+  const HANDSHAKE = Array.from("PROGRAMBT9000U", c => c.charCodeAt(0));
+  const ACK = 0x06, BLOCK = 0x80, REC = 32;
+  const XOR_KEYS = ["BHT ", "CO 7", "A ES", " EIY", "M PQ", "XN Y", "RVB ", " HQP", "W RC", "MS N",
+    " SAT", "K DH", "ZO R", "C SL", "6RB ", " JCG", "PN V", "J PK", "EK L", "I LZ"]
+    .map(s => Array.from(s, c => c.charCodeAt(0)));
+  const CH_ADDR = 0x0000, CH_LEN = 0x8000, ZN_ADDR = 0xC000, ZN_LEN = 0x100;
+  const LOW_LIMIT = 0x7800;
+  const LAYOUTS = {
+    "990": { zones: 10, per: 99, chMax: 0x7C00, zoneNames: true },
+    "960": { zones: 15, per: 64, chMax: 0x7800, zoneNames: false },
+  };
+  const EMPTY_REC = new Uint8Array([...Array(8).fill(0xFF), ...Array(12).fill(0), ...Array(12).fill(0xFF)]);
+  const DCS_BASE = ("023 025 026 031 032 036 043 047 051 053 054 065 071 072 073 074 114 115 116 122 125 " +
+    "131 132 134 143 145 152 155 156 162 165 172 174 205 212 223 225 226 243 244 245 246 251 252 255 261 " +
+    "263 265 266 271 274 306 311 315 325 331 332 343 346 351 356 364 365 371 411 412 413 423 431 432 445 " +
+    "446 452 454 455 462 464 465 466 503 506 516 523 526 532 546 565 606 612 624 627 631 632 645 654 662 " +
+    "664 703 712 723 731 732 734 743 754").split(" ");
+  const DCS_CODES = DCS_BASE.map(c => `D${c}N`).concat(DCS_BASE.map(c => `D${c}I`));
+  // BLE (HM-10-style UART): data/notify on ffe1, one-time unlock write on ff31
+  const BLE = {
+    FFE1: "0000ffe1-0000-1000-8000-00805f9b34fb",
+    FF31: "0000ff31-0000-1000-8000-00805f9b34fb",
+    UNLOCK: hex("3F3F3F3F022E171D5E57252F57136256044B2342"),
+    OPTIONAL_SERVICES: [0xffe0, 0xff30, 0xff00, 0xfff0, 0xffd0, 0xffc0, 0xffb0, 0xffa0, 0xff10,
+      0xff20, 0xff40, 0xff50, 0xff60, 0xff70, 0xff80, 0xff90, 0xfee0, 0xfee7],
+    CHUNK: 20,
+  };
+
+  function hex(s) { const a = new Uint8Array(s.length / 2); for (let i = 0; i < a.length; i++) a[i] = parseInt(s.substr(i * 2, 2), 16); return a; }
+  function toHex(a) { return Array.from(a, b => b.toString(16).padStart(2, "0")).join(""); }
+  function eq(a, b) { if (a.length !== b.length) return false; for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false; return true; }
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+  // ---------------------------------------------------------------- encoders
+  function encFreq(mhz) {
+    const hz = Math.round(parseFloat(mhz) * 1e6);
+    if (!isFinite(hz) || hz <= 0) throw new Error(`bad frequency ${mhz}`);
+    if (hz % 10) throw new Error(`${mhz} MHz not on a 10 Hz step`);
+    let v = hz / 10; const out = new Uint8Array(4);
+    for (let i = 0; i < 4; i++) { const d = v % 100; out[i] = (Math.floor(d / 10) << 4) | (d % 10); v = Math.floor(v / 100); }
+    if (v) throw new Error(`${mhz} MHz out of range`);
+    return out;
+  }
+  function decFreq(raw) {
+    if (Array.from(raw).every(b => b === 0 || b === 0xFF)) return null;
+    let v = 0;
+    for (let i = 3; i >= 0; i--) { const hi = raw[i] >> 4, lo = raw[i] & 15; if (hi > 9 || lo > 9) return null; v = v * 100 + hi * 10 + lo; }
+    return v * 10 / 1e6;
+  }
+  function encCtcss(hz) {
+    const v = Math.round(parseFloat(hz) * 10);
+    if (!(v > 0 && v <= 0xFFFF)) throw new Error(`bad CTCSS ${hz}`);
+    return new Uint8Array([v & 0xFF, v >> 8]);
+  }
+  function encDcs(code, pol) {
+    pol = (pol || "N").toUpperCase(); if (pol === "R") pol = "I";
+    const tok = `D${String(parseInt(code, 10)).padStart(3, "0")}${pol}`;
+    const i = DCS_CODES.indexOf(tok);
+    if (i < 0) throw new Error(`unsupported DCS ${tok}`);
+    return new Uint8Array([i + 1, 0]);
+  }
+  const OFF = new Uint8Array([0, 0]);
+  function encTones(row) {  // -> [rx, tx]
+    const mode = (row.Tone || "").trim();
+    const rt = row.rToneFreq || "88.5", ct = row.cToneFreq || "88.5";
+    const pol = ((row.DtcsPolarity || "NN").trim() + "NN");
+    const txd = row.DtcsCode || "023", rxd = row.RxDtcsCode || row.DtcsCode || "023";
+    if (mode === "") return [OFF, OFF];
+    if (mode === "Tone") return [OFF, encCtcss(rt)];
+    if (mode === "TSQL") return [encCtcss(ct), encCtcss(ct)];
+    if (mode === "DTCS") return [encDcs(txd, pol[1]), encDcs(txd, pol[0])];
+    if (mode === "Cross") {
+      const [a, b] = (row.CrossMode || "Tone->Tone").trim().split("->");
+      const tx = a === "Tone" ? encCtcss(rt) : a === "DTCS" ? encDcs(txd, pol[0]) : OFF;
+      const rx = b === "Tone" ? encCtcss(ct) : b === "DTCS" ? encDcs(rxd, pol[1]) : OFF;
+      return [rx, tx];
+    }
+    throw new Error(`unsupported tone mode ${mode}`);
+  }
+  function encName(name) {   // ASCII subset of GB2312, 12 bytes, 0xFF padded
+    const out = new Uint8Array(12).fill(0xFF); let n = 0;
+    for (const ch of (name || "").trim()) { const c = ch.charCodeAt(0); if (c < 32 || c > 126) continue; if (n >= 12) break; out[n++] = c; }
+    return out;
+  }
+  function buildRecord(row) {
+    const rx = parseFloat(row.Frequency);
+    const duplex = (row.Duplex || "").trim();
+    const off = parseFloat(row.Offset || 0);
+    const txOn = duplex !== "off";
+    const tx = { "": rx, "+": rx + off, "-": rx - off, "split": off, "off": rx }[duplex];
+    if (tx === undefined) throw new Error(`bad Duplex ${duplex}`);
+    const mode = (row.Mode || "FM").trim().toUpperCase();
+    const power = { HIGH: 0, MEDIUM: 1, MID: 1, LOW: 2 }[(row.Power || "High").trim().toUpperCase()] ?? 0;
+    const [rxT, txT] = encTones(row);
+    let flags = 0;
+    if (mode === "NFM") flags |= 0x40;
+    if ((row.Skip || "").trim().toUpperCase() !== "S") flags |= 0x04;
+    if (txOn) flags |= 0x02;
+    if (mode === "AM") flags |= 0x01;
+    const r = new Uint8Array(REC).fill(0xFF);
+    r.set(encFreq(rx), 0); r.set(encFreq(+tx.toFixed(6)), 4); r.set(rxT, 8); r.set(txT, 10);
+    r[12] = 0; r[13] = 0; r[14] = power; r[15] = flags; r.set(encName(row.Name), 20);
+    return r;
+  }
+  function describe(rec) {
+    const rx = decFreq(rec.subarray(0, 4)), tx = decFreq(rec.subarray(4, 8));
+    if (rx === null) return "(empty)";
+    let name = ""; for (const b of rec.subarray(20, 32)) { if (b === 0xFF || b === 0) break; name += String.fromCharCode(b); }
+    const f = rec[15];
+    return `${name.padEnd(9)} RX ${rx.toFixed(4)} TX ${tx.toFixed(4)} ${f & 2 ? "" : "RX-only "}${f & 1 ? "AM" : f & 0x40 ? "NFM" : "FM"}`;
+  }
+
+  // --------------------------------------------------------------- CSV
+  function parseCSV(text) {
+    const rows = []; let row = [], f = "", q = false;
+    text = text.replace(/^﻿/, "");
+    for (let i = 0; i < text.length; i++) {
+      const c = text[i];
+      if (q) { if (c === '"') { if (text[i + 1] === '"') { f += '"'; i++; } else q = false; } else f += c; }
+      else if (c === '"') q = true;
+      else if (c === ",") { row.push(f); f = ""; }
+      else if (c === "\n" || c === "\r") { if (c === "\r" && text[i + 1] === "\n") i++; row.push(f); rows.push(row); row = []; f = ""; }
+      else f += c;
+    }
+    if (f !== "" || row.length) { row.push(f); rows.push(row); }
+    const hdr = rows.shift() || [];
+    return rows.filter(r => r.some(x => x.trim())).map(r => Object.fromEntries(hdr.map((h, i) => [h.trim(), (r[i] || "").trim()])))
+      .filter(r => r.Frequency);
+  }
+  function zoneFromFilename(fn) {
+    const base = String(fn).split(/[\\/]/).pop();
+    if (base.startsWith("._")) return null;                       // macOS resource-fork junk
+    const m = /^Zone(\d+)_(.*)\.csv$/i.exec(base);
+    return m ? { zone: parseInt(m[1], 10), name: m[2].replace(/_/g, " ").slice(0, 12) } : null;
+  }
+
+  // ------------------------------------------------------------- ZIP (read-only, no library)
+  // Reads a standard .zip (stored or deflate) via the central directory.
+  // Inflate uses the built-in DecompressionStream("deflate-raw"): Chrome 103+, Safari/iOS 16.4+, Node 18+.
+  async function inflateRaw(bytes) {
+    if (typeof DecompressionStream === "undefined") throw new Error("this browser can't open .zip files - unzip and pick the CSVs instead");
+    const ds = new DecompressionStream("deflate-raw");
+    const out = new Response(new Blob([bytes]).stream().pipeThrough(ds));
+    return new Uint8Array(await out.arrayBuffer());
+  }
+  async function unzip(buf) {
+    const u8 = buf instanceof Uint8Array ? buf : new Uint8Array(buf);
+    const dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength);
+    let eocd = -1;
+    for (let i = u8.length - 22; i >= Math.max(0, u8.length - 22 - 0xFFFF); i--) if (dv.getUint32(i, true) === 0x06054b50) { eocd = i; break; }
+    if (eocd < 0) throw new Error("not a zip file (no end-of-directory record)");
+    const count = dv.getUint16(eocd + 10, true);
+    let p = dv.getUint32(eocd + 16, true);
+    const files = [];
+    for (let n = 0; n < count; n++) {
+      if (dv.getUint32(p, true) !== 0x02014b50) throw new Error("corrupt zip directory");
+      const flags = dv.getUint16(p + 8, true), method = dv.getUint16(p + 10, true);
+      const csize = dv.getUint32(p + 20, true), usize = dv.getUint32(p + 24, true);
+      const nlen = dv.getUint16(p + 28, true), xlen = dv.getUint16(p + 30, true), clen = dv.getUint16(p + 32, true);
+      const lho = dv.getUint32(p + 42, true);
+      const name = new TextDecoder(flags & 0x800 ? "utf-8" : "latin1").decode(u8.subarray(p + 46, p + 46 + nlen));
+      p += 46 + nlen + xlen + clen;
+      if (name.endsWith("/")) continue;                                // directory
+      if (flags & 1) throw new Error(`${name}: encrypted zips are not supported`);
+      if (dv.getUint32(lho, true) !== 0x04034b50) throw new Error(`${name}: bad local header`);
+      const start = lho + 30 + dv.getUint16(lho + 26, true) + dv.getUint16(lho + 28, true);
+      const raw = u8.subarray(start, start + csize);
+      let data;
+      if (method === 0) data = raw.slice();
+      else if (method === 8) data = await inflateRaw(raw);
+      else throw new Error(`${name}: unsupported compression method ${method}`);
+      if (data.length !== usize) throw new Error(`${name}: size mismatch after unzip`);
+      files.push({ name, data });
+    }
+    return files;
+  }
+  // Turns any mix of picked items ({name, text} CSVs and {name, zip:ArrayBuffer}) into zone objects.
+  // Later files win if two carry the same zone number. Returns {zones, notes}.
+  async function zonesFromInputs(items) {
+    const byZone = new Map(), notes = [];
+    const addCsv = (name, text, from) => {
+      const z = zoneFromFilename(name);
+      if (!z) { if (/\.csv$/i.test(name) && !String(name).split(/[\\/]/).pop().startsWith("._")) notes.push(`Skipped ${name}: name must be ZoneNN_NAME.csv`); return; }
+      if (byZone.has(z.zone)) notes.push(`Zone ${z.zone}: ${name} replaces ${byZone.get(z.zone).src}`);
+      byZone.set(z.zone, { zone: z.zone, name: z.name, rows: parseCSV(text), src: from ? `${from}:${name}` : name });
+    };
+    for (const it of items) {
+      if (it.zip) {
+        const entries = await unzip(it.zip);
+        const csvs = entries.filter(e => zoneFromFilename(e.name));
+        if (!csvs.length) notes.push(`${it.name}: no ZoneNN_NAME.csv files inside`);
+        for (const e of entries) if (!e.name.includes("__MACOSX/")) addCsv(e.name, new TextDecoder("utf-8").decode(e.data), it.name);
+      } else addCsv(it.name, it.text, null);
+    }
+    const zones = [...byZone.values()].sort((a, b) => a.zone - b.zone).map(({ zone, name, rows }) => ({ zone, name, rows }));
+    return { zones, notes };
+  }
+
+  // ------------------------------------------------------------- planning
+  function zoneNames(seg) {
+    const out = [];
+    for (let i = 0; i < 10; i++) { let s = ""; for (const b of seg.subarray(i * 16, i * 16 + 16)) { if (b === 0 || b === 0xFF) break; s += String.fromCharCode(b); } out.push(s.trim()); }
+    return out;
+  }
+  function buildTarget(image, zones, layout, allowHigh, log) {
+    const L = LAYOUTS[layout];
+    const ch = new Uint8Array(image.ch), zn = new Uint8Array(ZN_LEN).fill(0xFF);
+    zn.set(image.zn.subarray(0, ZN_LEN));
+    const report = []; let keptHigh = 0;
+    for (const z of [...zones].sort((a, b) => a.zone - b.zone)) {
+      if (z.zone < 1 || z.zone > L.zones) throw new Error(`zone ${z.zone} out of range for ${layout} layout (1-${L.zones})`);
+      if (z.rows.length > L.per) throw new Error(`zone ${z.zone}: ${z.rows.length} channels > ${L.per}`);
+      for (let k = 0; k < L.per; k++) {
+        const slot = (z.zone - 1) * L.per + k;
+        if (slot * REC >= LOW_LIMIT && !allowHigh) {
+          if (k < z.rows.length) throw new Error(`zone ${z.zone} ch ${k + 1} lands in channels 961-990; shorten zone or allow high channels`);
+          keptHigh++; continue;
+        }
+        let rec = EMPTY_REC;
+        if (k < z.rows.length) {
+          try { rec = buildRecord(z.rows[k]); }
+          catch (e) { throw new Error(`zone ${z.zone} row ${k + 1} (${z.rows[k].Name}): ${e.message}`); }
+        }
+        ch.set(rec, slot * REC);
+      }
+      if (L.zoneNames) {
+        const nm = new Uint8Array(16).fill(0xFF);
+        Array.from(z.name.slice(0, 12)).forEach((c, i) => { const v = c.charCodeAt(0); nm[i] = v >= 32 && v < 127 ? v : 0x20; });
+        zn.set(nm, (z.zone - 1) * 16);
+      }
+      report.push({ zone: z.zone, name: z.name, count: z.rows.length });
+    }
+    if (keptHigh && log) log(`Note: ${keptHigh} empty slots in channels 961-990 left untouched.`);
+    return { ch, zn, report };
+  }
+  function changedBlocks(oldB, newB, base, limit) {
+    const out = [];
+    for (let o = 0; o < Math.min(newB.length, limit); o += BLOCK) {
+      const a = oldB.subarray(o, o + BLOCK), b = newB.subarray(o, o + BLOCK);
+      if (!eq(a, b)) out.push({ addr: base + o, data: new Uint8Array(b) });
+    }
+    return out;
+  }
+  function planWrites(image, target, layout, allowHigh) {
+    const L = LAYOUTS[layout];
+    let blocks = changedBlocks(image.ch, target.ch, CH_ADDR, L.chMax);
+    if (blocks.some(b => b.addr >= LOW_LIMIT) && !allowHigh) throw new Error("plan touches channels 961-990 without permission");
+    if (L.zoneNames) blocks = blocks.concat(changedBlocks(image.zn, target.zn, ZN_ADDR, ZN_LEN));
+    for (const b of blocks) if (!(b.addr < 0x7C00 || (b.addr >= ZN_ADDR && b.addr < ZN_ADDR + ZN_LEN))) throw new Error("internal: illegal address " + b.addr);
+    return blocks;
+  }
+
+  // ------------------------------------------------------------------- APRS
+  // 128-byte block in its own address space (read 0x54, write 0x58).
+  // Offsets per the PE1HVH/2E0NBS map. Options in `opts` follow the radio manual's
+  // menu order; `confirmed` marks values verified on hardware by those projects.
+  const APRS_ADDR = 0x0000, APRS_READ = 0x54, APRS_WRITE = 0x58;
+  const BEACON_TIMES = ["30 s", "1 min", "2 min", "3 min", "5 min", "10 min", "15 min", "20 min", "30 min", "60 min"];
+  const APRS_FIELDS = [
+    { key: "aprs_on", off: 0, kind: "nib", label: "APRS", opts: ["OFF", "ON"], group: "basic", confirmed: true },
+    { key: "gps_on", off: 1, kind: "nib", label: "GPS", opts: ["OFF", "ON"], group: "basic", confirmed: true },
+    { key: "call", off: 17, len: 6, kind: "ascii", label: "Callsign", group: "basic", confirmed: true },
+    { key: "ssid", off: 23, kind: "nib", label: "SSID", opts: [...Array(16).keys()].map(String), group: "basic", confirmed: true },
+    { key: "symbol", off: 26, kind: "nib", label: "Station symbol", opts: ["/L People", "/b Bicycle", "/> Car", "/R Vehicle", "User-defined"], group: "basic", confirmed: true },
+    { key: "icon", off: 27, kind: "byte", mask: 0x7F, max: 127, label: "User-defined icon (0-127)", group: "basic" },
+    { key: "beacon_time", off: 36, kind: "nib", label: "Timed beacon interval", opts: BEACON_TIMES, group: "basic", confirmed: true },
+    { key: "path", off: 24, kind: "nib", label: "Path", opts: ["OFF", "WIDE1-1", "WIDE1-1,WIDE2-1", "PATH1 (user)", "PATH2 (user)"], group: "basic" },
+    { key: "src_pos", off: 25, kind: "nib", label: "Position source", opts: ["Fixed position", "GPS position"], group: "basic" },
+    { key: "lat_ns", off: 7, kind: "hemi", chars: ["N", "S"], label: "Latitude N/S", group: "pos", confirmed: true },
+    { key: "lat_deg", off: 9, kind: "byte", max: 90, label: "Latitude degrees", group: "pos", confirmed: true },
+    { key: "lat_min", off: 8, kind: "byte", max: 59, label: "Latitude minutes", group: "pos", confirmed: true },
+    { key: "lat_sec", off: 10, kind: "byte", max: 59, label: "Latitude seconds", group: "pos", confirmed: true },
+    { key: "lon_ew", off: 11, kind: "hemi", chars: ["W", "E"], label: "Longitude W/E", group: "pos", confirmed: true },
+    { key: "lon_deg", off: 13, kind: "byte", max: 180, label: "Longitude degrees", group: "pos", confirmed: true },
+    { key: "lon_min", off: 12, kind: "byte", max: 59, label: "Longitude minutes", group: "pos", confirmed: true },
+    { key: "lon_sec", off: 14, kind: "byte", max: 59, label: "Longitude seconds", group: "pos", confirmed: true },
+    { key: "alt", off: 15, kind: "i16", label: "Fixed altitude (radio's altitude unit)", group: "pos", confirmed: true },
+    { key: "msg_on", off: 78, kind: "nib", label: "Send message with beacon", opts: ["OFF", "ON"], group: "msg" },
+    { key: "msg", off: 79, len: 40, kind: "text", label: "Message (40 chars)", group: "msg", confirmed: true },
+    { key: "digi1", off: 43, len: 6, kind: "ascii", label: "PATH1 call", group: "paths", confirmed: true },
+    { key: "digi1_ssid", off: 49, kind: "nib", label: "PATH1 SSID", opts: [...Array(16).keys()].map(String), group: "paths" },
+    { key: "digi2", off: 50, len: 6, kind: "ascii", label: "PATH2 call", group: "paths", confirmed: true },
+    { key: "digi2_ssid", off: 56, kind: "nib", label: "PATH2 SSID", opts: [...Array(16).keys()].map(String), group: "paths" },
+    { key: "latlon_unit", off: 2, kind: "nib", label: "Position format", group: "adv" },
+    { key: "speed_unit", off: 3, kind: "nib", label: "Speed unit", group: "adv" },
+    { key: "dist_unit", off: 4, kind: "nib", label: "Distance unit", group: "adv" },
+    { key: "alt_unit", off: 5, kind: "nib", label: "Altitude unit", group: "adv" },
+    { key: "tz", off: 6, kind: "nib", mask: 0x1F, max: 31, label: "Time zone (raw)", group: "adv" },
+    { key: "priority", off: 29, kind: "nib", label: "Priority (raw)", group: "adv" },
+    { key: "tx_delay", off: 30, kind: "nib", max: 9, label: "APRS TX delay (0-9 = 100-1000 ms)", group: "adv" },
+    { key: "ringer", off: 32, kind: "nib", label: "APRS ringer (0/1)", group: "adv" },
+    { key: "popup", off: 33, kind: "nib", label: "RX popup (0/1)", group: "adv" },
+    { key: "beacon_type", off: 34, kind: "nib", label: "Beacon TX type (raw)", group: "adv" },
+    { key: "mice", off: 38, kind: "nib", label: "MIC-E type (raw)", group: "adv" },
+    { key: "tnc", off: 39, kind: "nib", label: "TNC type (raw)", group: "adv" },
+    { key: "digi_ch", off: 40, kind: "nib", label: "Digi channel (raw)", group: "adv" },
+    { key: "digi_route", off: 41, kind: "nib", label: "Digi routing (raw)", group: "adv" },
+    { key: "digi_wait", off: 42, kind: "nib", max: 9, label: "Digi TX wait (0-9 s)", group: "adv" },
+  ];
+  function aprsDecodeText(b, off, len) { let s = ""; for (const x of b.subarray(off, off + len)) { if (x === 0 || x === 0xFF) break; s += x >= 32 && x < 127 ? String.fromCharCode(x) : "?"; } return s; }
+  function parseAprs(block) {
+    if (block.length !== 128) throw new Error("APRS block must be 128 bytes");
+    const v = {};
+    for (const f of APRS_FIELDS) {
+      const b = block[f.off];
+      if (f.kind === "nib") v[f.key] = b === 0xFF ? null : b & (f.mask || 0x0F);
+      else if (f.kind === "byte") v[f.key] = b === 0xFF ? null : (b & (f.mask || 0xFF));
+      else if (f.kind === "hemi") v[f.key] = b === 0xFF ? null : String.fromCharCode(b);
+      else if (f.kind === "i16") { const lo = block[f.off], hi = block[f.off + 1]; v[f.key] = (lo === 0xFF && hi === 0xFF) ? null : ((hi << 8 | lo) << 16 >> 16); }
+      else v[f.key] = aprsDecodeText(block, f.off, f.len);
+    }
+    return v;
+  }
+  function validateAprs(f, val) {
+    if (val === null || val === "") return;
+    if (f.kind === "ascii") { if (!/^[A-Z0-9]{0,6}$/.test(val)) throw new Error(`${f.label}: letters/digits only, max 6`); }
+    else if (f.kind === "text") { if (val.length > f.len || /[^\x20-\x7E]/.test(val)) throw new Error(`${f.label}: max ${f.len} plain characters`); }
+    else if (f.kind === "hemi") { if (!f.chars.includes(val)) throw new Error(`${f.label}: ${f.chars.join("/")}`); }
+    else if (f.kind === "i16") { if (!Number.isInteger(val) || val < -10000 || val > 10000) throw new Error(`${f.label}: -10000..10000`); }
+    else {
+      const max = f.opts ? f.opts.length - 1 : (f.max ?? (f.kind === "nib" ? (f.mask || 0x0F) : 255));
+      if (!Number.isInteger(val) || val < 0 || val > max) throw new Error(`${f.label}: 0..${max}`);
+    }
+  }
+  // Apply only edited fields; every other byte stays as read.
+  function encodeAprs(block, edits) {
+    const out = new Uint8Array(block), cur = parseAprs(block), changed = [];
+    for (const f of APRS_FIELDS) {
+      if (!(f.key in edits)) continue;
+      let val = edits[f.key];
+      if (f.kind === "ascii") val = String(val || "").toUpperCase().trim();
+      if (f.kind === "text") val = String(val || "");
+      if (val === cur[f.key] || (val === "" && (cur[f.key] === "" || cur[f.key] === null))) continue;
+      validateAprs(f, val);
+      if (f.kind === "nib" || f.kind === "byte") {
+        const mask = f.mask || (f.kind === "nib" ? 0x0F : 0xFF), old = out[f.off];
+        out[f.off] = ((old === 0xFF ? 0 : old & ~mask) | (val & mask)) & 0xFF;
+      } else if (f.kind === "hemi") out[f.off] = val.charCodeAt(0);
+      else if (f.kind === "i16") { out[f.off] = val & 0xFF; out[f.off + 1] = (val >> 8) & 0xFF; }
+      else {   // keep the padding byte the radio already uses (CPS pads text with 0x00)
+        const used = aprsDecodeText(block, f.off, f.len).length;
+        const pad = (used < f.len && block[f.off + used] === 0x00) ? 0x00 : 0xFF;
+        for (let i = 0; i < f.len; i++) out[f.off + i] = i < val.length ? val.charCodeAt(i) : pad;
+      }
+      changed.push({ key: f.key, label: f.label, from: cur[f.key], to: val });
+    }
+    return { block: out, changed };
+  }
+  function decimalToDMS(dec, isLat) {
+    const hemi = isLat ? (dec < 0 ? "S" : "N") : (dec < 0 ? "W" : "E");
+    let a = Math.abs(dec), d = Math.floor(a), m = Math.floor((a - d) * 60), s = Math.round(((a - d) * 60 - m) * 60);
+    if (s === 60) { s = 0; m++; } if (m === 60) { m = 0; d++; }
+    return { hemi, d, m, s };
+  }
+
+  // --------------------------------------------------------------- CB template
+  const CB40 = [26.965, 26.975, 26.985, 27.005, 27.015, 27.025, 27.035, 27.055, 27.065, 27.075, 27.085, 27.105,
+    27.115, 27.125, 27.135, 27.155, 27.165, 27.175, 27.185, 27.205, 27.215, 27.225, 27.255, 27.235, 27.245,
+    27.265, 27.275, 27.285, 27.295, 27.305, 27.315, 27.325, 27.335, 27.345, 27.355, 27.365, 27.375, 27.385, 27.395, 27.405];
+  function cbRows(mode = "NFM", power = "High") {
+    return CB40.map((f, i) => ({ Name: `CB ${String(i + 1).padStart(2, "0")}`, Frequency: f.toFixed(6), Duplex: "", Offset: "0", Tone: "", Mode: mode, Power: power, Comment: `CB channel ${i + 1}` }));
+  }
+
+  // --------------------------------------------------------------- transport
+  /* link: { write(Uint8Array) -> Promise, onData = fn(Uint8Array) set by us,
+             reconnect() -> Promise (optional) } */
+  class Transport {
+    constructor(link, opts = {}) {
+      this.link = link; this.buf = []; this.waiter = null; this.key = null; this.model = null;
+      this.allowed = opts.allowedModels || ["RT-950"]; this.log = opts.log || (() => { });
+      this.rand = opts.rand || Math.random; this.txCount = 0;
+      link.onData = d => this._onData(d);
+    }
+    _onData(d) {
+      // swallow the ff31 unlock reply ("!...") before any clone traffic
+      if (this.txCount === 0 && d.length && d[0] === 0x21) return;
+      for (const b of d) this.buf.push(b);
+      if (this.waiter) this.waiter();
+    }
+    clear() { this.buf.length = 0; }
+    async _w(bytes, o) { this.txCount += bytes.length; await this.link.write(bytes, o); }
+    async _r(n, timeoutMs = 3000) {
+      const t0 = Date.now();
+      while (this.buf.length < n) {
+        const left = timeoutMs - (Date.now() - t0);
+        if (left <= 0) throw new Error(`timeout waiting for ${n} bytes (got ${this.buf.length})`);
+        await new Promise(res => { const t = setTimeout(res, Math.min(left, 250)); this.waiter = () => { clearTimeout(t); res(); }; });
+        this.waiter = null;
+      }
+      return new Uint8Array(this.buf.splice(0, n));
+    }
+    _xor(data) {
+      const o = new Uint8Array(data);
+      for (let i = 0; i < o.length; i++) {
+        const k = this.key[i % 4], v = o[i];
+        if (k !== 0x20 && v !== 0 && v !== 0xFF && v !== k && v !== (k ^ 0xFF)) o[i] = v ^ k;
+      }
+      return o;
+    }
+    async handshake() {
+      let last;
+      for (let attempt = 1; attempt <= 3; attempt++) {
+        try { return await this._handshakeOnce(); }
+        catch (e) { last = e; if (e.modelRefused) throw e; this.log(`handshake attempt ${attempt} failed: ${e.message}`); this.clear(); await sleep(300); }
+      }
+      throw last;
+    }
+    async _handshakeOnce() {
+      this.clear(); await sleep(200);
+      await this._w(new Uint8Array(HANDSHAKE));
+      if ((await this._r(1, 2500))[0] !== ACK) throw new Error("no ACK to PROGRAMBT9000U");
+      await this._w(new Uint8Array([0x46]));                // 'F'
+      let ident = await this._r(16, 2500), strips = 0;
+      while (ident[0] === ACK && strips < 4) {               // stray late ACK on cold BLE link
+        ident = new Uint8Array([...ident.subarray(1), ...(await this._r(1, 2500))]); strips++;
+      }
+      await this._w(new Uint8Array([0x4D]));                // 'M'
+      const m = await this._r(12, 2500);
+      this.model = String.fromCharCode(...m).replace(/[\x00 ]+$/, "").replace(/^[\x00 ]+/, "");
+      this.log(`Radio model: "${this.model}"`);
+      if (!this.allowed.includes(this.model)) {
+        await this._w(new Uint8Array([0x45]));
+        const e = new Error(`model "${this.model}" not allowed (allowed: ${this.allowed.join(", ")}). Add it under Advanced if this is your BJ-9000.`);
+        e.modelRefused = true; throw e;
+      }
+      const frame = new Uint8Array(25);
+      frame.set([0x53, 0x45, 0x4E, 0x44], 0);               // "SEND"
+      frame[4] = ((1 + Math.floor(this.rand() * 2)) << 4) | Math.floor(this.rand() * 5);
+      for (let i = 0; i < 19; i++) frame[5 + i] = Math.floor(this.rand() * 20);
+      const code = frame[4];
+      const idx = ((code & 0x20) ? (code - 0x20) * 2 + 1 : (code - 0x10) * 2) + 1;
+      await this._w(frame);
+      if ((await this._r(1, 2500))[0] !== ACK) throw new Error("no ACK to key frame");
+      this.key = XOR_KEYS[frame[4 + idx]];
+      return this.model;
+    }
+    async read(addr, len, onBlock, cmd = 0x52) {
+      const out = new Uint8Array(len);
+      for (let a = addr; a < addr + len; a += BLOCK) {
+        let ok = false, lastErr;
+        for (let t = 0; t < 3 && !ok; t++) {
+          try {
+            if (t) { await sleep(500); this.clear(); }          // drain any partial reply, then resend
+            await this._w(new Uint8Array([cmd, a >> 8, a & 0xFF, BLOCK]));
+            const blk = await this._r(4 + BLOCK, 4000);
+            if (blk[1] !== (a >> 8) || blk[2] !== (a & 0xFF)) throw new Error(`reply header ${toHex(blk.subarray(0, 4))} does not match address 0x${a.toString(16)}`);
+            out.set(this._xor(blk.subarray(4)), a - addr); ok = true;
+          } catch (e) { lastErr = e; this.log(`retry read 0x${a.toString(16)}: ${e.message}`); }
+        }
+        if (!ok) throw lastErr;
+        if (onBlock) onBlock();
+      }
+      return out;
+    }
+    async writeBlock(a, data, cmd = 0x57) {
+      if (data.length !== BLOCK) throw new Error("block size");
+      const aprs = cmd === APRS_WRITE;
+      const frame = new Uint8Array(4 + BLOCK);
+      frame.set([cmd, a >> 8, a & 0xFF, BLOCK]); frame.set(this._xor(data), 4);
+      this.clear();
+      await this._w(frame, { withResponse: aprs });       // APRS commit frame is sent gently
+      // radio answers a single 0x06; tolerate an echoed header byte or two before it
+      const got = [...(await this._r(1, aprs ? 30000 : a >= 0x8000 ? 10000 : 8000))];
+      for (let i = 0; i < 4 && !got.includes(ACK); i++) {
+        try { got.push(...(await this._r(1, 600))); } catch (e) { break; }
+      }
+      if (!got.includes(ACK)) throw new Error(`no ACK for block 0x${a.toString(16)} (got ${toHex(got)})`);
+      if (a >= 0x8000) await sleep(50);
+      if (aprs) await sleep(600);                          // let the flash commit settle before END
+    }
+    async end() { try { await this._w(new Uint8Array([0x45])); } catch (e) { /* link may drop */ } this.key = null; }
+  }
+
+  // ---------------------------------------------------------- high level ops
+  async function session(link, opts, fn) {
+    if (link.ensure) await link.ensure();
+    const t = new Transport(link, opts);
+    await t.handshake();
+    try { return await fn(t); } finally { await t.end(); await sleep(300); }
+  }
+  async function readImage(link, opts, progress) {
+    const total = (CH_LEN + ZN_LEN) / BLOCK; let done = 0;
+    const tick = () => { done++; if (progress) progress(done, total); };
+    return session(link, opts, async t => {
+      const ch = await t.read(CH_ADDR, CH_LEN, tick);
+      const zn = await t.read(ZN_ADDR, ZN_LEN, tick);
+      return { ch, zn, model: t.model };
+    });
+  }
+  async function writeBlocks(link, opts, blocks, progress) {
+    return session(link, opts, async t => {
+      for (let i = 0; i < blocks.length; i++) { await t.writeBlock(blocks[i].addr, blocks[i].data); if (progress) progress(i + 1, blocks.length); }
+    });
+  }
+  async function verifyBlocks(link, opts, blocks, progress) {
+    return session(link, opts, async t => {
+      const bad = [];
+      for (let i = 0; i < blocks.length; i++) {
+        const got = await t.read(blocks[i].addr, BLOCK);
+        if (!eq(got, blocks[i].data)) bad.push(blocks[i].addr);
+        if (progress) progress(i + 1, blocks.length);
+      }
+      return bad;
+    });
+  }
+  // APRS: one 128-byte block. The radio commits it on ACK and may then drop the
+  // BLE link; the session END is best-effort and verification reconnects.
+  async function readAprs(link, opts) {
+    return session(link, opts, async t => t.read(APRS_ADDR, BLOCK, null, APRS_READ));
+  }
+  async function writeAprs(link, opts, block) {
+    return session(link, opts, async t => t.writeBlock(APRS_ADDR, block, APRS_WRITE));
+  }
+  function backupJSON(image) {   // compatible with bj9000_upload.py backups
+    const ts = new Date().toISOString().replace(/[-:]/g, "").replace("T", "_").slice(0, 15);
+    return { name: `bj9000_backup_${ts}.json`, text: JSON.stringify({ tool: `bj9000_web ${VERSION}`, model: image.model, saved: ts, segments: { "0000": toHex(image.ch), "C000": toHex(image.zn) } }) };
+  }
+  function parseBackup(text) {
+    const d = JSON.parse(text), s = d.segments || {};
+    if (!s["0000"] || !s["C000"]) throw new Error("not a bj9000 backup file");
+    const ch = hex(s["0000"]), zn = hex(s["C000"]);
+    if (ch.length !== CH_LEN) throw new Error("backup channel segment wrong size");
+    return { ch, zn: zn.subarray(0, ZN_LEN), model: d.model };
+  }
+
+  // ------------------------------------------------------- Web Bluetooth link
+  // Split every frame into <=20-byte GATT writes (radio pins ATT MTU at 23).
+  function chunkedWriter(sendChunk) {
+    return async (bytes, o) => {
+      for (let i = 0; i < bytes.length; i += BLE.CHUNK) await sendChunk(bytes.slice(i, i + BLE.CHUNK), o || {});
+    };
+  }
+  function webBluetoothLink(log) {
+    const link = { device: null, ffe1: null, ff31: null, noRsp: true, onData: null };
+    function onNotify(ev) { const v = ev.target.value; if (link.onData) link.onData(new Uint8Array(v.buffer.slice(v.byteOffset, v.byteOffset + v.byteLength))); }
+    async function setup() {
+      const server = await link.device.gatt.connect();
+      const services = await server.getPrimaryServices();
+      link.ffe1 = link.ff31 = null;
+      for (const s of services) {
+        for (const c of await s.getCharacteristics()) {
+          if (c.uuid === BLE.FFE1) link.ffe1 = c;
+          if (c.uuid === BLE.FF31) link.ff31 = c;
+        }
+      }
+      if (!link.ffe1) throw new Error("radio's ffe1 data characteristic not found - is this the radio? (Services: " + services.map(s => s.uuid.slice(4, 8)).join(",") + ")");
+      link.noRsp = !!link.ffe1.properties.writeWithoutResponse;
+      // one listener per characteristic object, even across reconnects (else bytes arrive twice)
+      link.ffe1.removeEventListener("characteristicvaluechanged", onNotify);
+      link.ffe1.addEventListener("characteristicvaluechanged", onNotify);
+      await link.ffe1.startNotifications();
+      if (link.ff31) { await link.ff31.writeValueWithResponse(BLE.UNLOCK); await sleep(400); }
+      else log("Warning: ff31 unlock characteristic not found; handshake may fail.");
+      log(`Connected: ${link.device.name || "(no name)"}  write ${link.noRsp ? "without" : "with"} response`);
+    }
+    link.choose = async (acceptAll) => {
+      const opts = acceptAll ? { acceptAllDevices: true, optionalServices: BLE.OPTIONAL_SERVICES }
+        : { filters: [{ services: [0xffe0] }, { namePrefix: "RT" }, { namePrefix: "BJ" }, { namePrefix: "BT" }], optionalServices: BLE.OPTIONAL_SERVICES };
+      link.device = await navigator.bluetooth.requestDevice(opts);
+      link.device.addEventListener("gattserverdisconnected", () => log("Bluetooth link dropped (will reconnect when needed)."));
+      for (let i = 1; i <= 3; i++) {
+        try { await setup(); return; } catch (e) { log(`connect attempt ${i} failed: ${e.message}`); if (i === 3) throw e; await sleep(1000); }
+      }
+    };
+    link.ensure = async () => {
+      if (!link.device) throw new Error("not connected - tap Connect first");
+      if (link.device.gatt.connected && link.ffe1) return;
+      for (let i = 1; i <= 12; i++) {
+        try { await setup(); return; } catch (e) { log(`reconnect ${i}/12: ${e.message}`); await sleep(2000); }
+      }
+      throw new Error("could not reconnect to the radio");
+    };
+    link.write = chunkedWriter(async (part, o) => {
+      if (!link.device || !link.device.gatt.connected) throw new Error("Bluetooth link is down");
+      if (link.noRsp && !o.withResponse) await link.ffe1.writeValueWithoutResponse(part);
+      else await link.ffe1.writeValueWithResponse(part);
+    });
+    link.disconnect = () => { try { link.device && link.device.gatt.disconnect(); } catch (e) { } };
+    return link;
+  }
+
+  const api = {
+    VERSION, LAYOUTS, BLE, DCS_CODES, EMPTY_REC, XOR_KEYS, HANDSHAKE, CH_LEN, ZN_ADDR, ZN_LEN, LOW_LIMIT, BLOCK, REC,
+    hex, toHex, eq, encFreq, decFreq, encCtcss, encDcs, buildRecord, describe, parseCSV, zoneFromFilename, unzip, zonesFromInputs, zoneNames,
+    buildTarget, planWrites, changedBlocks, Transport, readImage, writeBlocks, verifyBlocks, backupJSON, parseBackup,
+    webBluetoothLink, chunkedWriter, sleep,
+    APRS_FIELDS, BEACON_TIMES, parseAprs, encodeAprs, validateAprs, decimalToDMS, readAprs, writeAprs, CB40, cbRows,
+  };
+  if (typeof module !== "undefined" && module.exports) module.exports = api; else root.BJ = api;
+})(typeof window !== "undefined" ? window : globalThis);
+
+</script>
+<script>
+(() => {
+  "use strict";
+  const $ = id => document.getElementById(id);
+  $("ver").textContent = BJ.VERSION;
+  const logEl = $("log");
+  const log = (m, cls) => { const t = new Date().toLocaleTimeString(); logEl.textContent += `[${t}] ${m}\n`; logEl.scrollTop = logEl.scrollHeight; };
+  const store = { get: k => { try { return localStorage.getItem(k); } catch (e) { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch (e) { } } };
+  const setStatus = (id, msg, cls = "") => { const el = $(id); el.textContent = msg; el.className = "status " + cls; };
+
+  let link = null, image = null, backup = null, zones = [], lastBlocks = null, busy = false, wakeLock = null;
+  let aprs = null, aprsVals = null, aprsPlan = null;
+  try { const saved = JSON.parse(store.get("bj_zones") || "null"); if (Array.isArray(saved)) zones = saved; } catch (e) { }
+  $("extraModel").value = store.get("bj_extra_model") || "";
+  $("extraModel").addEventListener("change", e => store.set("bj_extra_model", e.target.value.trim()));
+  const opts = () => ({ allowedModels: ["RT-950"].concat($("extraModel").value.trim() ? [$("extraModel").value.trim()] : []), log });
+  // Radio choice: wording + expected Bluetooth name. Protocol is identical for both.
+  const RADIOS = { bj9000: { title: "Bajeton BJ-9000", short: "BJ-9000", hint: "BJ" }, rt950pro: { title: "Radtel RT-950 Pro", short: "RT-950 Pro", hint: "RT" } };
+  const radio = () => RADIOS[$("radioModel").value] || RADIOS.bj9000;
+  $("radioModel").value = store.get("bj_radio") || "bj9000";
+  function applyRadio() {
+    $("radioTitle").textContent = radio().short;
+    document.title = `${radio().short} Bluetooth Programmer`;
+    store.set("bj_radio", $("radioModel").value);
+  }
+  $("radioModel").onchange = applyRadio; applyRadio();
+
+  // browser support
+  if (!navigator.bluetooth) {
+    const ios = /iPhone|iPad|iPod/.test(navigator.userAgent);
+    $("support").hidden = false;
+    $("support").innerHTML = ios
+      ? "This browser has no Web Bluetooth. On iPhone/iPad open this page in the <b>Bluefy</b> browser (free, App Store)."
+      : !window.isSecureContext ? "Web Bluetooth needs an <b>https://</b> address. Open this page from its https link, not as a local file."
+      : "This browser has no Web Bluetooth. On Android use <b>Chrome</b> (or Edge/Samsung Internet).";
+    $("btnConnect").disabled = true;
+  }
+
+  function renderZones() {
+    const L = BJ.LAYOUTS[$("layout").value];
+    const n = zones.reduce((s, z) => s + z.rows.length, 0);
+    $("zsrc").textContent = zones.length ? `Loaded: ${zones.length} zones, ${n} channels.` : "No channels loaded.";
+    $("btnClearZones").hidden = !zones.length;
+    $("ztab").innerHTML = zones.slice().sort((a, b) => a.zone - b.zone).map(z =>
+      `<tr><td>Zone ${z.zone}</td><td>${esc(z.name)}</td><td class="n ${z.rows.length > L.per || z.zone > L.zones ? "bad" : ""}">${z.rows.length}</td></tr>`).join("");
+  }
+  const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+  renderZones();
+  $("layout").addEventListener("change", () => { renderZones(); invalidatePlan(); });
+  $("allowHigh").addEventListener("change", invalidatePlan);
+
+  async function guard(fn) {
+    if (busy) return; busy = true;
+    document.querySelectorAll("main button").forEach(b => { b.dataset.was = b.disabled; b.disabled = true; });
+    try { try { wakeLock = await navigator.wakeLock?.request("screen"); } catch (e) { } await fn(); }
+    catch (e) { log("ERROR: " + e.message); throw e; }
+    finally {
+      busy = false; document.querySelectorAll("main button").forEach(b => { b.disabled = b.dataset.was === "true"; });
+      try { await wakeLock?.release(); } catch (e) { } wakeLock = null; refreshButtons();
+    }
+  }
+  function refreshButtons() {
+    const conn = !!(link && link.device);
+    $("btnRead").disabled = !conn; $("btnPlan").disabled = !(conn && image);
+    $("btnVerify").disabled = !(conn && lastBlocks && lastBlocks.length);
+    $("btnSaveBk").disabled = $("btnCopyBk").disabled = !backup;
+    $("btnLastBk").disabled = !(conn && store.get("bj_prewrite_backup"));
+    $("btnWrite").disabled = !(conn && image && plan && plan.blocks.length);
+    $("btnAprsRead").disabled = !conn;
+    $("btnAprsWrite").disabled = !(conn && aprs && aprsPlan && aprsPlan.changed.length);
+    $("btnAprsUndo").disabled = !(conn && aprs && store.get("bj_aprs_prewrite"));
+    $("btnAprsBk").disabled = !aprs;
+  }
+  let plan = null;
+  function invalidatePlan() { plan = null; if (image) setStatus("s4", "Tap Preview changes."); refreshButtons(); }
+
+  // 1 connect
+  $("btnConnect").onclick = () => guard(async () => {
+    link = link || BJ.webBluetoothLink(log);
+    setStatus("s1", "Choose the radio in the list…");
+    try { await link.choose($("showAll").checked); }
+    catch (e) { setStatus("s1", e.name === "NotFoundError" ? "No device chosen. Tick 'Show all Bluetooth devices' and try again." : "Connect failed: " + e.message, "bad"); link.device = null; return; }
+    setStatus("s1", `Connected: ${link.device.name || "(no name)"}`, "ok"); $("c1").classList.add("done");
+  });
+  $("btnDisc").onclick = () => { if (link) link.disconnect(); setStatus("s1", "Disconnected."); };
+
+  // 2 read
+  $("btnRead").onclick = () => guard(async () => {
+    $("p2").hidden = false; $("p2").value = 0; setStatus("s2", "Reading…");
+    $("btnAcceptModel").hidden = true;
+    try {
+      image = await BJ.readImage(link, opts(), (d, t) => { $("p2").max = t; $("p2").value = d; });
+    } catch (e) {
+      const m = /model "([^"]*)" not allowed/.exec(e.message);
+      if (m) {   // unexpected model name: let the user confirm it's their radio
+        setStatus("s2", `The radio identifies itself as "${m[1]}" (not "RT-950"). Nothing was read or written.\nIf this is your ${radio().title}, tap below to accept it, then Read again.`, "warn");
+        const b = $("btnAcceptModel"); b.hidden = false; b.dataset.was = "false"; b.textContent = `This is my ${radio().short} — accept "${m[1]}"`;
+        b.onclick = () => { $("extraModel").value = m[1]; store.set("bj_extra_model", m[1]); b.hidden = true; log(`Accepted model "${m[1]}".`); setStatus("s2", `Accepted "${m[1]}". Tap Read radio.`, "ok"); };
+      } else setStatus("s2", "Read failed: " + e.message, "bad");
+      return;
+    }
+    backup = BJ.backupJSON(image);
+    store.set("bj_last_backup", backup.text); store.set("bj_last_backup_name", backup.name);
+    const names = BJ.zoneNames(image.zn).map((n, i) => n ? `${i + 1}:${n}` : "").filter(Boolean).join("  ");
+    let used = 0; for (let s = 0; s < 990; s++) if (BJ.decFreq(image.ch.subarray(s * 32, s * 32 + 4)) !== null) used++;
+    setStatus("s2", `Model "${image.model}" · ${used} channels in use\nZone names: ${names || "(none – older firmware?)"}\nBackup kept on this phone. Also download it.`, "ok");
+    if (!names) log("No zone names found: radio may be on older 960-channel firmware. Check Menu › About and pick the layout in step 4.");
+    $("c2").classList.add("done"); invalidatePlan();
+  });
+  function download(name, text) {
+    const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([text], { type: "application/json" })); a.download = name;
+    document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 2000);
+  }
+  $("btnSaveBk").onclick = () => download(backup.name, backup.text);
+  $("btnCopyBk").onclick = async () => { try { await navigator.clipboard.writeText(backup.text); log("Backup copied to clipboard."); } catch (e) { log("Copy failed: " + e.message); } };
+
+  // 3 CSVs
+  $("csvIn").onchange = async e => {
+    const files = Array.from(e.target.files || []); e.target.value = "";
+    if (!files.length) return;
+    let out, notes;
+    try {
+      const items = [];
+      for (const f of files) {
+        if (/\.zip$/i.test(f.name) || /zip/i.test(f.type)) items.push({ name: f.name, zip: await f.arrayBuffer() });
+        else items.push({ name: f.name, text: await f.text() });
+      }
+      ({ zones: out, notes } = await BJ.zonesFromInputs(items));
+    } catch (err) { log("Could not read zone files: " + err.message); $("zsrc").textContent = "Could not read: " + err.message; return; }
+    notes.forEach(n => log(n));
+    if (!out.length) { log("No zone files found. Names must be ZoneNN_NAME.csv (inside the zip or picked directly)."); return; }
+    zones = out;
+    if ($("remember").checked) store.set("bj_zones", JSON.stringify(zones)); else store.set("bj_zones", "");
+    log(`Loaded ${out.length} zone files: ${out.map(z => `Z${z.zone} ${z.name} (${z.rows.length})`).join(", ")}`);
+    renderZones(); invalidatePlan(); fillCbZones();
+  };
+  $("btnPickCsv").onclick = () => $("csvIn").click();
+  $("remember").onchange = e => store.set("bj_zones", e.target.checked && zones.length ? JSON.stringify(zones) : "");
+  $("btnClearZones").onclick = () => { zones = []; store.set("bj_zones", ""); renderZones(); invalidatePlan(); };
+
+  // 4 plan + write
+  function makePlan() {
+    if (!zones.length) throw new Error("no channels loaded - choose your zone CSV files in step 3");
+    const layout = $("layout").value, allowHigh = $("allowHigh").checked;
+    const target = BJ.buildTarget(image, zones, layout, allowHigh, log);
+    const blocks = BJ.planWrites(image, target, layout, allowHigh);
+    return { layout, target, blocks };
+  }
+  $("btnPlan").onclick = () => {
+    try { plan = makePlan(); } catch (e) { setStatus("s4", "Cannot write: " + e.message, "bad"); plan = null; refreshButtons(); return; }
+    const L = BJ.LAYOUTS[plan.layout];
+    const lines = [`${plan.blocks.length} blocks (of 128 bytes) will change.`];
+    for (const z of plan.target.report) lines.push(`Zone ${z.zone} ${z.name}: ${z.count} ch`);
+    if (!plan.blocks.length) lines.push("Radio already matches – nothing to write.");
+    setStatus("s4", lines.join("\n"), plan.blocks.length ? "" : "ok");
+    log("Plan:\n" + plan.target.report.map(z => {
+      const recs = [];
+      for (let k = 0; k < z.count; k++) { const s = (z.zone - 1) * L.per + k; recs.push(`   ${String(k + 1).padStart(2)} ${BJ.describe(plan.target.ch.subarray(s * 32, s * 32 + 32))}`); }
+      return `Zone ${z.zone} ${z.name}\n` + recs.join("\n");
+    }).join("\n"));
+    refreshButtons();
+  };
+  let pending = null;
+  function confirmWrite(text, action, checks) {
+    checks = checks || ["My radio's firmware matches the layout I picked", "I have the backup from step 2"];
+    $("dlgFwT").textContent = checks[0]; $("dlgBkT").textContent = checks[1];
+    $("dlgBody").textContent = text + "\nKeep the phone near the radio and the screen on until it finishes.";
+    $("dlgFw").checked = $("dlgBk").checked = false; $("dlgYes").disabled = true; pending = action; $("dlg").showModal();
+  }
+  $("btnWrite").onclick = () => {
+    const blocks = plan.blocks;
+    confirmWrite(`${blocks.length} blocks · layout ${plan.layout} · radio "${image.model}".`, () => doWrite(blocks, "s4", "p4"));
+  };
+  const dlgCheck = () => { $("dlgYes").disabled = !($("dlgFw").checked && $("dlgBk").checked); };
+  $("dlgFw").onchange = $("dlgBk").onchange = dlgCheck;
+  $("dlgNo").onclick = () => { pending = null; $("dlg").close(); };
+  $("dlgYes").onclick = () => { $("dlg").close(); const a = pending; pending = null; if (a) a(); };
+
+  function doWrite(blocks, sid, pid) {
+    return guard(async () => {
+      $(pid).hidden = false; $(pid).value = 0;
+      setStatus(sid, "Checking radio still matches the backup…");
+      // re-read only the blocks we will touch: refuse if the radio changed since the backup
+      const before = await BJ.verifyBlocks(link, opts(), blocks.map(b => ({ addr: b.addr, data: (b.addr >= BJ.ZN_ADDR ? image.zn.subarray(b.addr - BJ.ZN_ADDR, b.addr - BJ.ZN_ADDR + 128) : image.ch.subarray(b.addr, b.addr + 128)) })));
+      if (before.length) { setStatus(sid, "Radio memory changed since the backup. Read the radio again first.", "bad"); return; }
+      // keep the exact pre-write state for "Undo last write" (a later Read must not replace it)
+      const pre = BJ.backupJSON(image);
+      store.set("bj_prewrite_backup", pre.text);
+      log(`Pre-write backup kept on this phone (${pre.name}).`);
+      setStatus(sid, "Writing…");
+      try { await BJ.writeBlocks(link, opts(), blocks, (d, t) => { $(pid).max = t; $(pid).value = d; }); }
+      catch (e) { setStatus(sid, `Write stopped: ${e.message}\nRestore from the backup if the radio misbehaves.`, "bad"); return; }
+      lastBlocks = blocks;
+      setStatus(sid, "Written. Verifying…");
+      await BJ.sleep(2000);
+      let bad;
+      try { bad = await BJ.verifyBlocks(link, opts(), blocks, (d, t) => { $(pid).max = t; $(pid).value = d; }); }
+      catch (e) { setStatus(sid, `Written, but verify couldn't run (${e.message}). Reconnect and use Advanced › Verify.`, "warn"); return; }
+      if (bad.length) setStatus(sid, `VERIFY FAILED at ${bad.map(a => "0x" + a.toString(16)).join(", ")}. Use Restore.`, "bad");
+      else {
+        setStatus(sid, `Done – ${blocks.length} blocks written and verified.`, "ok"); $("c4").classList.add("done");
+        // keep our in-memory image in step with the radio
+        for (const b of blocks) (b.addr >= BJ.ZN_ADDR ? image.zn : image.ch).set(b.data, b.addr >= BJ.ZN_ADDR ? b.addr - BJ.ZN_ADDR : b.addr);
+        plan = null;
+      }
+    });
+  }
+  $("btnVerify").onclick = () => guard(async () => {
+    const bad = await BJ.verifyBlocks(link, opts(), lastBlocks);
+    log(bad.length ? `Verify: ${bad.length} blocks differ` : "Verify: all blocks match");
+  });
+
+  // restore
+  async function restore(text) {
+    let bimg; try { bimg = BJ.parseBackup(text); } catch (e) { setStatus("s5", e.message, "bad"); return; }
+    if (!image) { setStatus("s5", "Read the radio first (step 2), then restore.", "warn"); return; }
+    const layout = $("layout").value, L = BJ.LAYOUTS[layout];
+    const blocks = BJ.changedBlocks(image.ch, bimg.ch, 0, $("allowHigh").checked ? L.chMax : BJ.LOW_LIMIT)
+      .concat(L.zoneNames ? BJ.changedBlocks(image.zn, bimg.zn, BJ.ZN_ADDR, BJ.ZN_LEN) : []);
+    if (!blocks.length) { setStatus("s5", "Radio already matches that backup.", "ok"); return; }
+    confirmWrite(`RESTORE: ${blocks.length} blocks from backup (model "${bimg.model}").`, () => doWrite(blocks, "s5", "p4"));
+  }
+  $("btnLastBk").onclick = () => restore(store.get("bj_prewrite_backup"));
+  $("btnPickBk").onclick = () => $("bkIn").click();
+  $("bkIn").onchange = async e => { const f = e.target.files[0]; if (f) restore(await f.text()); };
+  $("btnCopyLog").onclick = async () => { try { await navigator.clipboard.writeText(logEl.textContent); } catch (e) { } };
+
+  // ------------------------------------------------------------ CB 40 template
+  function fillCbZones() {
+    const L = BJ.LAYOUTS[$("layout").value], sel = $("cbZone"), keep = sel.value;
+    sel.innerHTML = Array.from({ length: L.zones }, (_, i) => {
+      const z = zones.find(x => x.zone === i + 1);
+      return `<option value="${i + 1}">${i + 1}${z ? " · " + esc(z.name) + " (" + z.rows.length + ")" : " · empty"}</option>`;
+    }).join("");
+    if (keep) sel.value = keep;
+  }
+  function addCb(replace) {
+    const L = BJ.LAYOUTS[$("layout").value], zn = parseInt($("cbZone").value, 10);
+    const rows = BJ.cbRows($("cbMode").value);
+    let z = zones.find(x => x.zone === zn);
+    const before = z ? z.rows.length : 0;
+    if (!z) { z = { zone: zn, name: ($("cbName").value || "CB 40").slice(0, 12), rows: [] }; zones.push(z); }
+    if (replace) z.rows = rows; else z.rows = z.rows.concat(rows);
+    if (z.rows.length > L.per) {
+      z.rows = z.rows.slice(0, before); if (!before && !replace) zones = zones.filter(x => x !== z);
+      setStatus("sCb", `Zone ${zn} would have ${before + rows.length} channels; max is ${L.per}. Pick another zone or Replace.`, "bad"); fillCbZones(); return;
+    }
+    if ($("remember").checked) store.set("bj_zones", JSON.stringify(zones));
+    setStatus("sCb", `${replace ? "Zone " + zn + " replaced with" : "Added"} 40 CB channels${replace ? "" : " to zone " + zn} (now ${z.rows.length}).`, "ok");
+    log(`CB 40 template ${replace ? "replaced" : "appended to"} zone ${zn}.`);
+    renderZones(); fillCbZones(); invalidatePlan();
+  }
+  $("btnCbAppend").onclick = () => addCb(false);
+  $("btnCbReplace").onclick = () => addCb(true);
+  $("layout").addEventListener("change", fillCbZones);
+  $("btnClearZones").addEventListener("click", fillCbZones);
+  fillCbZones();
+
+  // ------------------------------------------------------------------- APRS
+  const F = Object.fromEntries(BJ.APRS_FIELDS.map(f => [f.key, f]));
+  function fieldHtml(f, v) {
+    const id = "ap_" + f.key, star = f.confirmed ? "" : " *";
+    let input;
+    if (f.opts && (v === null || v < f.opts.length)) {
+      input = `<select id="${id}">${v === null ? '<option value="">(not set)</option>' : ""}${f.opts.map((o, i) => `<option value="${i}" ${i === v ? "selected" : ""}>${esc(o)}</option>`).join("")}</select>`;
+    } else if (f.kind === "hemi") {
+      input = `<select id="${id}">${v === null ? '<option value="">(not set)</option>' : ""}${f.chars.map(c => `<option ${c === v ? "selected" : ""}>${c}</option>`).join("")}</select>`;
+    } else if (f.kind === "ascii" || f.kind === "text") {
+      input = `<input type="text" id="${id}" value="${esc(v || "")}" maxlength="${f.len}" autocomplete="off" ${f.kind === "ascii" ? 'autocapitalize="characters" style="text-transform:uppercase"' : ""}>`;
+    } else {
+      input = `<input type="number" inputmode="numeric" id="${id}" value="${v === null ? "" : v}" placeholder="(not set)">`;
+    }
+    const raw = (!f.confirmed && v !== null && !(f.kind === "ascii" || f.kind === "text")) ? ` <span class="ch">raw ${v}</span>` : "";
+    return `<label style="display:block">${esc(f.label)}${star}${raw}${input}</label>`;
+  }
+  function renderAprs() {
+    const groups = { basic: "aprsBasic", pos: "aprsPos", msg: "aprsMsg", paths: "aprsPaths", adv: "aprsAdv" };
+    for (const [g, el] of Object.entries(groups)) $(el).innerHTML = BJ.APRS_FIELDS.filter(f => f.group === g).map(f => fieldHtml(f, aprsVals[f.key])).join("");
+    BJ.APRS_FIELDS.forEach(f => { const el = $("ap_" + f.key); el.addEventListener("input", invalidateAprs); el.addEventListener("change", invalidateAprs); });
+    $("aprsForm").hidden = false;
+  }
+  function invalidateAprs() { aprsPlan = null; setStatus("sA2", "Tap Preview APRS changes."); refreshButtons(); }
+  function collectAprs() {
+    const edits = {};
+    for (const f of BJ.APRS_FIELDS) {
+      const raw = $("ap_" + f.key).value;
+      let v;
+      if (f.kind === "ascii") v = raw.toUpperCase().trim();
+      else if (f.kind === "text") v = raw;
+      else if (f.kind === "hemi") { if (raw === "") continue; v = raw; }
+      else { if (raw === "") continue; v = Number(raw); }
+      if (v !== aprsVals[f.key] && !(v === "" && !aprsVals[f.key])) edits[f.key] = v;
+    }
+    return edits;
+  }
+  $("btnAprsRead").onclick = () => guard(async () => {
+    setStatus("sA", "Reading APRS block…");
+    try { aprs = await BJ.readAprs(link, opts()); } catch (e) { setStatus("sA", "Read failed: " + e.message, "bad"); return; }
+    aprsVals = BJ.parseAprs(aprs); aprsPlan = null;
+    store.set("bj_aprs_last", BJ.toHex(aprs));
+    setStatus("sA", `Read OK. Callsign "${aprsVals.call || "(none)"}"-${aprsVals.ssid ?? "?"}, APRS ${aprsVals.aprs_on ? "ON" : "OFF"}.`, "ok");
+    renderAprs();
+  });
+  $("btnGps").onclick = () => {
+    if (!navigator.geolocation) { setStatus("sA2", "This browser can't read the phone's location.", "bad"); return; }
+    setStatus("sA2", "Getting phone location…");
+    navigator.geolocation.getCurrentPosition(p => applyDecimal(p.coords.latitude, p.coords.longitude, p.coords.altitude),
+      e => setStatus("sA2", "Location unavailable: " + e.message, "bad"), { enableHighAccuracy: true, timeout: 20000 });
+  };
+  $("decPos").addEventListener("change", e => {
+    const m = e.target.value.match(/(-?\d+(?:\.\d+)?)\s*[, ]\s*(-?\d+(?:\.\d+)?)/);
+    if (!m) { setStatus("sA2", 'Use "lat, lon" in decimal degrees, e.g. 39.7392, -104.9903', "bad"); return; }
+    applyDecimal(parseFloat(m[1]), parseFloat(m[2]), null);
+  });
+  function applyDecimal(lat, lon, altM) {
+    if (Math.abs(lat) > 90 || Math.abs(lon) > 180) { setStatus("sA2", "Coordinates out of range.", "bad"); return; }
+    const a = BJ.decimalToDMS(lat, true), o = BJ.decimalToDMS(lon, false);
+    $("ap_lat_ns").value = a.hemi; $("ap_lat_deg").value = a.d; $("ap_lat_min").value = a.m; $("ap_lat_sec").value = a.s;
+    $("ap_lon_ew").value = o.hemi; $("ap_lon_deg").value = o.d; $("ap_lon_min").value = o.m; $("ap_lon_sec").value = o.s;
+    let note = "";
+    if (altM !== null && altM !== undefined && isFinite(altM)) {
+      const ft = aprsVals.alt_unit === 1;   // [ASSUMED] 1 = feet per manual order Meter/Foot
+      $("ap_alt").value = Math.round(ft ? altM * 3.28084 : altM); note = ` alt ${$("ap_alt").value} ${ft ? "ft" : "m"}`;
+    }
+    setStatus("sA2", `Position set: ${a.d}°${a.m}'${a.s}"${a.hemi} ${o.d}°${o.m}'${o.s}"${o.hemi}${note}. Tap Preview.`, "ok");
+    invalidateAprs(); setStatus("sA2", `Position set: ${a.d}°${a.m}'${a.s}"${a.hemi} ${o.d}°${o.m}'${o.s}"${o.hemi}${note}. Tap Preview.`, "ok");
+  }
+  $("btnAprsPreview").onclick = () => {
+    try { aprsPlan = BJ.encodeAprs(aprs, collectAprs()); }
+    catch (e) { aprsPlan = null; setStatus("sA2", "Cannot write: " + e.message, "bad"); refreshButtons(); return; }
+    const fmt = (f, v) => v === null || v === "" ? "(not set)" : (F[f].opts && typeof v === "number" && F[f].opts[v] !== undefined ? F[f].opts[v] : String(v));
+    setStatus("sA2", aprsPlan.changed.length ? aprsPlan.changed.map(c => `${c.label}: ${fmt(c.key, c.from)} → ${fmt(c.key, c.to)}`).join("\n") : "No changes.", aprsPlan.changed.length ? "" : "ok");
+    refreshButtons();
+  };
+  async function writeAprsBlock(block, sid, isUndo) {
+    return guard(async () => {
+      setStatus(sid, "Checking radio still matches what was read…");
+      const now = await BJ.readAprs(link, opts());
+      if (!BJ.eq(now, aprs)) { setStatus(sid, "APRS settings changed on the radio since you read them. Read again first.", "bad"); return; }
+      if (!isUndo) store.set("bj_aprs_prewrite", BJ.toHex(aprs));
+      setStatus(sid, "Writing APRS block (the radio may drop Bluetooth while it saves)…");
+      try { await BJ.writeAprs(link, opts(), block); }
+      catch (e) { setStatus(sid, `Write stopped: ${e.message}. Reconnect, read APRS and check.`, "bad"); return; }
+      setStatus(sid, "Saved. Reconnecting to verify…");
+      await BJ.sleep(3000);
+      let back;
+      try { back = await BJ.readAprs(link, opts()); }
+      catch (e) { setStatus(sid, `Written, but couldn't verify (${e.message}). Reconnect and tap Read APRS settings.`, "warn"); return; }
+      if (!BJ.eq(back, block)) { setStatus(sid, "VERIFY FAILED: APRS block on the radio differs. Use Undo APRS change.", "bad"); return; }
+      aprs = back; aprsVals = BJ.parseAprs(aprs); aprsPlan = null; renderAprs();
+      setStatus(sid, isUndo ? "APRS settings restored and verified." : "APRS settings written and verified.", "ok");
+    });
+  }
+  $("btnAprsWrite").onclick = () => {
+    const n = aprsPlan.changed.length, block = aprsPlan.block;
+    confirmWrite(`Write ${n} APRS setting${n > 1 ? "s" : ""} to radio "${link.device?.name || ""}".`, () => writeAprsBlock(block, "sA2", false),
+      ["I checked the changes above", "Callsign and SSID are mine"]);
+  };
+  $("btnAprsUndo").onclick = () => {
+    const pre = BJ.hex(store.get("bj_aprs_prewrite"));
+    if (BJ.eq(pre, aprs)) { setStatus("sA2", "Radio already matches the pre-write APRS settings.", "ok"); return; }
+    confirmWrite("Restore the APRS settings saved before your last APRS write.", () => writeAprsBlock(pre, "sA2", true),
+      ["Restore previous APRS settings", "I understand this overwrites the current APRS settings"]);
+  };
+  $("btnAprsBk").onclick = () => download(`bj9000_aprs_${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify({ tool: "bj9000_web " + BJ.VERSION, aprs: BJ.toHex(aprs) }));
+
+  log(`Ready. ${navigator.bluetooth ? "Web Bluetooth available." : "No Web Bluetooth in this browser."}`);
+  refreshButtons();
+})();
+</script>
+</body>
+</html>

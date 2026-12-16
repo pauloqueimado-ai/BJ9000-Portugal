@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="pt-PT">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -38,6 +38,8 @@
   dialog { background:var(--card); color:var(--text); border:1px solid var(--line); border-radius:14px; width:min(92vw, 460px); }
   dialog::backdrop { background:rgba(0,0,0,.6); }
 </style>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg">
 </head>
 <body>
 <header>
@@ -1129,5 +1131,5 @@
   refreshButtons();
 })();
 </script>
-</body>
+<script>if('serviceWorker' in navigator && location.protocol==='https:') navigator.serviceWorker.register('./sw.js').catch(console.warn);</script></body>
 </html>
